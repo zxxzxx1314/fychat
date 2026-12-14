@@ -30,12 +30,14 @@
 
 ```bash
 # 1. 在自有环境准备同版本工具链（版本见 SOURCE_AVAILABILITY.md 与 ci/pipeline.yaml）
-# 2. 连续做两次干净构建，各自产出后计算哈希
+# 2. 连续两次干净构建，每次产出后改名留存（否则第二次会覆盖第一次）
 ./gradlew clean :app:assembleDebug
-sha256sum app/build/outputs/apk/debug/app-debug.apk   # 记为 H1
+cp app/build/outputs/apk/debug/app-debug.apk a1.apk
+sha256sum a1.apk          # 记为 H1
 
 ./gradlew clean :app:assembleDebug
-sha256sum app/build/outputs/apk/debug/app-debug.apk   # 记为 H2
+cp app/build/outputs/apk/debug/app-debug.apk a2.apk
+sha256sum a2.apk          # 记为 H2
 
 # 3. 预期：H1 != H2（当前版本不可复现）
 # 4. 定位首个差异所在条目
