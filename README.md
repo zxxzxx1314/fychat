@@ -7,9 +7,9 @@
 ## 30 秒版
 
 - **是什么**：Android 双轨加密通信——对端有 Pad 走信息论安全（OTP + WC-MAC），无 Pad 走抗量子计算安全（AES-GCM + 双签双封装）。Pad 耗尽锁死，绝不静默降级。
-- **已验证**：TLA+ 完整穷举 217 万状态（4 不变量全开）+ 反例守护 7911 状态捕获违反；142 项测试全绿；native 100 万次 fuzz 零崩溃；Kotlin↔C 黄金向量逐字节一致。
+- **已验证**：TLA+ 完整穷举 217 万状态（4 不变量全开）+ 反例守护 7911 状态捕获违反；单元测试 142 项全绿（CI 运行口径；源码 @Test 静态计数 150，差异见 `docs/TEST_REPORT.md`）；native 100 万次 fuzz 零崩溃；Kotlin↔C 黄金向量逐字节一致。
 - **已知缺口（自列）**：WAL 未接线（TLA+ 证的是设计非实现）；构建不可复现；debug 签名；无生产运行数据。全部见 §6。
-- **怎么看证**：EV-01～EV-10，其中 6 项内容已内联本页、随仓库发布即可核验；其余按 §7 受控提供。
+- **怎么看证**：EV-01～EV-10，其中 6 项已随本仓库公开（见 §5.3 的 🟢 项）；其余按 §7 受控提供。
 
 ## 1. 定位与密码学立场
 
@@ -84,7 +84,7 @@ flowchart TB
 ### 5.1 TLA+ 模型检查（轨道 B 游标/WAL 状态机）
 
 - 模型：`OtpCursorWal.tla` + `OtpCursorWal.cfg`
-- 不变量（四条全开，未削弱）：`No_Pad_Reuse`、`No_Encrypt_When_Locked`、`Reserved_Disjoint_Consumed`，第四条为 `No_Overlap_In_Wal`（早期 cfg）或 `No_Encrypt_Without_Wal`（后期 cfg），**以最终 `OtpCursorWal.cfg` 为准**；详见 EV-06。`DirectionSeparated` 等非 cfg 名称不作为不变量声明。
+- 不变量（四条全开，未削弱）：`No_Pad_Reuse`、`No_Encrypt_When_Locked`、`Reserved_Disjoint_Consumed`，第四条为 `No_Overlap_In_Wal`（早期 cfg）或 `No_Encrypt_Without_Wal`（后期 cfg）。**四条不变量全开，名称以最终 `OtpCursorWal.cfg` 为准（EV-06）。**
 - 数据域：`PadLen=2 / MaxMsg=1 / MaxGen=2 / DirSet={A,B}`——缩小的只是纯字节数，代次、方向、四条不变量、无限 WAL 语义均未削减
 - **完整穷举结果**（非有界近似）：
 
@@ -105,44 +105,33 @@ flowchart TB
 
 | 类型 | 结果 | 锚点 |
 |---|---|---|
-| 单元测试 | 142 项全绿（otp 54 + core-impl 76 + app 8 + architecture 4） | EV-02 |
+| 单元测试 | 142 项全绿（CI 运行口径；源码 @Test 静态计数 150，差异见 `docs/TEST_REPORT.md`） | EV-02 |
 | Fuzz | native 解析层 100 万次 libFuzzer + ASan + UBSan 零崩溃；Kotlin 层 40 万次畸形帧零未捕获异常 | EV-03 |
 | 测试向量 | `test-vectors/crypto.json` 单一事实来源，V8 golden Kotlin↔C 逐字节一致 | EV-04 |
-| CI 门禁 | `build.yml` 日常快速；`security-deep.yml` 变更集触发重武器（TLA+/Fuzz） | EV-05 |
+| CI 门禁 | `ci/pipeline.yaml`（两阶段门禁：日常快速 + 变更集触发重武器 TLA+/Fuzz） | EV-05 |
 
 ### 5.3 证据锚点表（可核验编号）
 
 | 编号 | 证据 | 内容 | 形态 | 本页内联 | 公开状态 |
 |---|---|---|---|---|---|
-| EV-01 | 安全模型与负面清单 | `SECURITY.md`（193 行），含物理设备沦陷不承诺、fail-closed 取舍 | 文档，无源码 | §4 摘要 + §6 边界 | 🟡 待发布 |
-| EV-02 | 测试报告 | 142 项全绿明细与分组 | CI 日志 | §5.2 结果行 | 🟡 待发布 |
-| EV-03 | Fuzz 结果 | 100 万次零崩溃、40 万次零异常、734 个语料 | 日志 + corpus | §5.2 结果行 | 🔴 受控 |
-| EV-04 | 黄金向量 | SHA256/HMAC/HKDF/V8 golden，Kotlin↔C 字节一致 | JSON + 校验脚本 | §5.2 结果行 | 🟡 待发布 |
-| EV-05 | CI 配置 | 两阶段门禁工作流 | YAML | §5.2 结果行 | 🟡 待发布 |
+| EV-01 | 安全模型与负面清单 | `SECURITY.md`（193 行），含物理设备沦陷不承诺、fail-closed 取舍 | 文档，无源码 | §4 摘要 + §6 边界 | 🟢 已公开 → `SECURITY.md` |
+| EV-02 | 测试报告 | 142 项全绿明细与分组 | CI 日志 | §5.2 结果行 | 🟢 已公开 → `docs/TEST_REPORT.md` |
+| EV-03 | Fuzz 结果 | 100 万次零崩溃、40 万次零异常、734 个语料 | 日志 + corpus | §5.2 结果行 | 🔴 NDA → corpus / 日志 |
+| EV-04 | 黄金向量 | SHA256/HMAC/HKDF/V8 golden，Kotlin↔C 字节一致 | JSON + 校验脚本 | §5.2 结果行 | 🟢 已公开 → `test-vectors/crypto.json` + `check_vectors.py` |
+| EV-05 | CI 配置 | 两阶段门禁工作流 | YAML | §5.2 结果行 | 🟢 已公开 → `ci/pipeline.yaml` |
 | EV-06 | TLA+ 正例 | TLC 完整穷举输出（见 5.1） | 日志 | §5.1 完整输出行 | 🟢 已内联 |
 | EV-07 | TLA+ 反例 | 变异体 7911 状态捕获违反（见 5.1） | 模型 + 日志 | §5.1 完整输出行 | 🟢 输出已内联 / 🔴 模型受控 |
-| EV-08 | 审计资料包 | `docs/security-ops/05-audit-package.md`，审计范围与主动披露清单 | 文档，无源码 | §6 边界来源 | 🟡 待发布 |
-| EV-09 | 建模诚信红线 | `AGENTS.md`：禁止吞异常、禁止为过 TLC 改模型、禁止 WAL 截断 | 文档 | §5.1 诚信记录 | 🟡 待发布 |
-| EV-10 | 复现配方 | `formal/REPRODUCE.md`：第三方自环境重跑 TLC/Fuzz/测试/构建比对 | 文档 | §7 入口 | 🔴 受控 |
+| EV-08 | 审计资料包 | `docs/AUDIT_PACK.md`，审计范围与主动披露清单 | 文档，无源码 | §6 边界来源 | 🟢 已公开 → `docs/AUDIT_PACK.md` |
+| EV-09 | 建模诚信红线 | `AGENTS.md`：禁止吞异常、禁止为过 TLC 改模型、禁止 WAL 截断 | 文档 | §5.1 诚信记录 | 🟢 已公开 → `AGENTS.md` |
+| EV-10 | 复现配方 | `formal/REPRODUCE.md`：第三方自环境重跑 TLC/Fuzz/测试/构建比对 | 文档 | §7 入口 | 🔴 受控 → `formal/REPRODUCE.md`（本仓库外） |
 
-> **图例**：🟢 已内联＝本页即可读到，无需任何额外访问；🟡 待发布＝不含源码、可随本页一并推入公开仓库，但**尚未发布**；🔴 受控＝按 §7 申请后提供。
+> **图例**：🟢 已公开 / 已内联＝本仓库即可核验，无需额外访问；🔴 受控＝按需提供、不公开、**无需 NDA**；🔴 NDA＝提供前签协议。口径定义见 §7。
 >
-> 第 11 项要的「可核验的链接或编号」由上表提供。**「内容已内联」不等于「文件已公开」**——评审现在能核验的是输出行与摘要，完整文件的公开状态见下表。
+> 第 11 项要的「可核验的链接或编号」由上表提供。6 项已公开文件的路径见「公开状态」列；其余按 §7 受控或 NDA 提供。
 
-### 5.4 公开仓库发布清单（发布前置条件）
+### 5.4 公开仓库发布状态
 
-> 本页定位是「准备推入公开仓库」。下列 6 项**不含源码**，须随本页一并发布，否则上表 🟡 项是空头支票。发布后把 EV 状态列从 🟡 改为 🟢 并补上文件路径。
-
-| 待发布文件 | 对应锚点 | 脱敏检查 |
-|---|---|---|
-| `SECURITY.md` | EV-01 | 已读：仅安全模型与边界，无密钥/源码 |
-| `test-vectors/crypto.json` + `tools/check_vectors.py` | EV-04 | golden 哈希与校验脚本，可公开 |
-| `.github/workflows/build.yml` + `security-deep.yml` | EV-05 | CI 配置，可公开 |
-| `SECURITY.md` §5.1 的 TLC 输出行 | EV-06 | 已在 §5.1 内联，发布即固化 |
-| `AGENTS.md` 诚信红线段落 | EV-09 | 可单独摘录发布，无需全文 |
-| `docs/security-ops/05-audit-package.md` | EV-08 | 已读：审计输入清单，主动披露，无源码 |
-
-> EV-07 的**反例模型**、EV-03 的 **fuzz corpus**、EV-10 的**复现配方**保持受控——它们能显著加速定向攻击，公开收益低于风险。输出行已内联，不影响可核验性。
+本仓库已发布 12 个文件（清单见上表 🟢 项）；EV-03 corpus、EV-07 模型、EV-10 配方受控。
 
 ## 6. 已知边界（明确写出，不藏）
 
@@ -195,12 +184,16 @@ flowchart TB
 
 ## 7. 受控审查入口
 
-| 方式 | 提供内容 | 是否需 NDA |
+**口径**：**受控**＝按需提供、不公开、**无需保密协议**；**NDA**＝提供前签协议。EV-07 模型、EV-10 配方归「受控」；EV-03 corpus 与代码审查归「NDA」。
+
+| 方式 | 提供内容 | 口径 |
 |---|---|---|
-| 形式化模型评审 | TLA+ 模型、cfg、反例变体、TLC 输出 | 否（输出可公开） |
-| 黄金向量复验 | `crypto.json` + `check_vectors.py` + 公开哈希 | 否 |
-| 第三方独立复现 | 按 EV-10 配方在审查方环境重跑 | 否 |
-| NDA 代码审查 | 私有仓库只读访问 + 上述全部锚点 | 是 |
-| 受控红队 | 测试 APK + 部署说明 + 已知边界清单 | 是 |
+| 形式化模型评审 | TLA+ 正例模型、cfg、TLC 输出（EV-06） | 已公开 |
+| 反例模型评审 | 变异体模型 + 7911 状态日志（EV-07） | 受控（无需 NDA） |
+| 黄金向量复验 | `crypto.json` + `check_vectors.py` + 公开哈希（EV-04） | 已公开 |
+| 第三方独立复现 | 按 EV-10 配方在审查方环境重跑 | 受控（无需 NDA） |
+| Fuzz corpus 复核 | 734 个语料 + 原始日志（EV-03） | NDA |
+| 代码审查 | 私有仓库只读访问 + 上述全部锚点 | NDA |
+| 受控红队 | 测试 APK + 部署说明 + 已知边界清单 | NDA |
 
 > 本页不预填任何审计结论。**预填即伪造。** 第三方结论必须由独立机构出具并公开（模板见 EV-08 第 3 节）。
