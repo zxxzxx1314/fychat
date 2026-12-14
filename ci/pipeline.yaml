@@ -1,0 +1,102 @@
+# 两阶段门禁：日常快速 + 重武器（变更集/手动触发）
+name: fychat-ci
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      fuzz_seconds:
+        description: 'libFuzzer 运行时长（秒）'
+        required: false
+        default: '300'
+      tlc_timeout:
+        description: 'TLC 超时（秒）'
+        required: false
+        default: '500'
+
+jobs:
+  # ---------- 阶段一：日常快速门禁 ----------
+  fast-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Set up Android SDK + NDK + CMake
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;29.0.14206865 cmake;3.31.6'
+      - name: Check crypto test vectors
+        run: python3 tools/check_vectors.py
+      - name: Unit tests + architecture guard
+        run: gradle :otp:test :core-impl:test :app:testDebugUnitTest :architecture:test --no-daemon
+      - name: Assemble debug
+        run: gradle :app:assembleDebug --no-daemon
+
+  # ---------- 阶段二：重武器（仅手动触发，不进日常 PR） ----------
+  tlc-proof:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Download tla2tools
+        run: curl -fsSL -o /tmp/tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+      - name: Run TLC model check
+        # 不变量从 cfg 读取，CI 不得覆盖/删减；失败即阻断。
+        run: |
+          set -e
+          cd formal
+          TMO="${{ github.event.inputs.tlc_timeout || '500' }}"
+          timeout "$TMO" java -XX:+UseParallelGC -cp /tmp/tla2tools.jar \
+            tlc2.TLC -config OtpCursorWal.cfg OtpCursorWal.tla -workers 4 -nowarning
+      - name: Verify anti-cheat (buggy variant must be caught)
+        run: |
+          set -e
+          cd formal
+          timeout 180 java -cp /tmp/tla2tools.jar \
+            tlc2.TLC -config OtpCursorWal.cfg OtpCursorWal_NoReuseBug.tla -workers 2 -nowarning 2>&1 \
+            | grep -q "No_Pad_Reuse" && echo "反例守护通过：变体被抓到"
+
+  fuzz-asan:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install clang + sanitizer runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libclang-rt-dev libstdc++-dev
+      - name: Build harness
+        run: |
+          set -e
+          cd native
+          CXXLIB_DIR=$(gcc -print-file-name=libstdc++.so | xargs dirname)
+          clang -g -O1 -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer \
+            -L "$CXXLIB_DIR" -I src/main/cpp/include \
+            fuzz/fuzz_parse.c src/main/cpp/src/wire.c \
+            src/main/cpp/src/envelope.c src/main/cpp/src/envelope_v8.c \
+            -o fuzz/fuzz_parse
+      - name: Run fuzz
+        run: |
+          set -e
+          cd native
+          DUR="${{ github.event.inputs.fuzz_seconds || '300' }}"
+          ./fuzz/fuzz_parse -max_total_time=$DUR -max_len=2048 \
+            -artifact_prefix=fuzz/crash- fuzz/corpus -print_final_stats=1
+      - name: Fail on crash artifact
+        if: always()
+        run: |
+          if ls native/fuzz/crash-* >/dev/null 2>&1; then
+            echo "::error::Fuzz 发现崩溃，阻断合并"
+            exit 1
+          fi
+          echo "Fuzz 零崩溃"
