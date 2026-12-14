@@ -1,0 +1,46 @@
+{
+  "_comment": "核心密码学/编解码的确定性测试向量——单一事实来源。任何重构核心算法者必须跑通 tools/check_vectors.py 及对应 JVM 测试。SHA256/HMAC/HKDF 由 Python 标准库独立计算，V8 golden 由 Kotlin 参考实现与 C 实现双向锁定。",
+  "version": 1,
+  "sha256": [
+    {
+      "name": "empty",
+      "input_hex": "",
+      "expected_hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "abc",
+      "input_hex": "616263",
+      "expected_hex": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    }
+  ],
+  "hmac_sha256": [
+    {
+      "name": "rfc4231-case1",
+      "key_hex": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+      "input_hex": "4869205468657265",
+      "expected_hex": "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
+    }
+  ],
+  "hkdf_sha256": [
+    {
+      "name": "rfc5869-case1",
+      "ikm_hex": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+      "salt_hex": "000102030405060708090a0b0c",
+      "info_hex": "f0f1f2f3f4f5f6f7f8f9",
+      "out_len": 42,
+      "expected_hex": "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"
+    }
+  ],
+  "v8_frame_golden": {
+    "_source": "fy8_encode 生成；Kotlin 参考实现 V8GoldenVectorTest.kt 逐字节锁定",
+    "fields": {
+      "suite": 1,
+      "kind": 7,
+      "directed": false,
+      "seq": "0x0102030405060708",
+      "timestamp_ms": "0x1122334455667788",
+      "ratchet_index": 300
+    },
+    "expected_hex": "f808010007000102030405060708090a0b0c0d0e0f40000306090c0f1215181b1e2124272a2d303336393c3f4245484b4e5154575a5d606366696c6f7275787b7e8184878a8d909396999c9fa2a5a8abaeb1b4b7babd01020304050607081122334455667788ac020102030405060708090a0b0c00000501020304050a09080706050403020100"
+  }
+}
