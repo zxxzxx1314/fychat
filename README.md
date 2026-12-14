@@ -165,7 +165,7 @@ flowchart TB
 
 | 边界 | 处置 |
 |---|---|
-| 构建不可复现（两次 clean 构建 SHA256 不同，差异始于 dex） | 结论与复现方法见 `docs/REPRODUCIBLE_BUILD.md`；精确比对日志受控 |
+| 构建不可复现（两次 clean 构建 SHA256 不同，差异始于 dex） | 见 `docs/REPRODUCIBLE_BUILD.md`（EV-11） |
 | 当前 APK 为 debug 签名 | 正式密钥与托管 runbook 未落地 |
 
 **E. 运维缺口**
