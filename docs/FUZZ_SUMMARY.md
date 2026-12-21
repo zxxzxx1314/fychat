@@ -24,3 +24,15 @@ ls fuzz/crash-*   # 必须为空
 ```
 
 完整 harness 源码与语料受控提供（见 README §7）。CI 在变更集触发时重跑（见 `ci/pipeline.yaml`）。
+
+## 2026-12-21 本地复跑（新增）
+
+| 项目 | 数值 |
+|---|---|
+| 运行 | libFuzzer + ASan + UBSan，`-max_total_time=1200 -max_len=2048` |
+| 执行 | 1201 秒，126,843,064 次，105,614 exec/s |
+| 结果 | 零崩溃，无 crash artifact |
+| 语料 | 734 → 1099（回流 365 条非崩溃单元，本地受控） |
+| 覆盖率 | 三文件合计行 71.78%；`fy_env_parse` 行 100%（63/63）、`fy8_parse` 行 100%（65/65）；`fy8_signed_region` 行 100%；encode/write 路径 0%（harness 未覆盖） |
+
+说明：覆盖率使用 `-fsanitize=fuzzer,address -fprofile-instr-generate -fcoverage-mapping` + `llvm-cov report`，120 秒 / 29,172,478 次执行。覆盖率只证明解析路径被执行，不覆盖 Kotlin 状态机、OTP 逻辑与 JNI 生命周期。
