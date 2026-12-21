@@ -37,15 +37,24 @@
 
 ## 2.2 本地 Fuzz 与覆盖率记录（2026-12-21）
 
-- harness：`native/fuzz/fuzz_parse.c`（`fy8_parse` / `fy_env_parse` / `fy8_signed_region` / wire 读原语 / 写原语边界）；clang 18.1.3 + `-fsanitize=fuzzer,address,undefined`。
-- 20 分钟 fuzz（`-max_total_time=1200 -max_len=2048`，语料副本 734 条）：**1201 秒 / 126,843,064 次执行 / 105,614 exec/s / exit=0 / 零崩溃 / 无 `crash-*` artifact**；新增 284 个语料单元。
-- 语料回流：连同随后覆盖率运行新增，共 365 条非崩溃单元已复制回 `native/fuzz/corpus/`（734 → 1099 条，单文件最大 324B）。
-- **覆盖率（120 秒 / 29,172,478 次执行，`-fsanitize=fuzzer,address -fprofile-instr-generate -fcoverage-mapping`，`llvm-cov report`）**：
-  - 三文件合计：行 **71.78%**（262/365）、区域 58.69%、函数 78.57%（22/28）、分支 49.30%；
-  - `wire.c`：行 98.37%（121/123），函数 100%；
-  - `envelope.c`：行 52.94%；其中 `fy_env_parse` **行 100%（63/63）**、分支 78.57%；`fy_env_encode`/`fy_env_encode_header`/`fy_env_is_directed` 0%（未覆盖编码路径）；
-  - `envelope_v8.c`：行 63.41%；其中 `fy8_parse` **行 100%（65/65）**、区域 96.23%，`fy8_signed_region` 行 100%；`fy8_encode`/`fy8_encode_header`/`write_head` 0%。
-  - 解读：所有用户输入解析入口行覆盖 100%，因此「零崩溃」对解析路径有实质意义；但编码/写路径与 Kotlin/OTP/JNI 生命周期不在 harness 内，不能由本结果推断。
+### 初轮：只喂解析入口（1200s 长跑 + 120s 覆盖率）
+
+- harness：`native/fuzz/fuzz_parse.c`（初轮只调 `fy8_parse` / `fy_env_parse` / `fy8_signed_region` / wire 读原语 / 写原语边界）。
+- 20 分钟：**1201 秒 / 126,843,064 次执行 / 105,614 exec/s / exit=0 / 零崩溃 / 无 `crash-*` artifact**；新增 284 条语料。
+- 120 秒覆盖率（29,172,478 次）：行 71.78%（262/365）、**分支 49.30%**、区域 58.69%、函数 78.57%；`wire.c` 行 98.37%，`envelope.c` 行 52.94%（`fy_env_parse` 行 100% 但分支 78.57%），`envelope_v8.c` 行 63.41%（`fy8_parse` 行 100% 但分支 93.18%）；encode/写路径 0%。
+- 读法纠正：**「解析路径的行覆盖 100%，分支覆盖 78.57%。零崩溃排除了大部分常见路径的崩溃，但五分之一判断未进入验证」**——行覆盖是虚荣指标，不能写成「对解析路径有实质意义」就带过。且 126M 次执行仍停在 49.3% 分支覆盖，说明未换目标前已饱和，单纯加时间无益。
+
+### 第二轮：补 encode→parse 往返目标（120s）
+
+- 新增 `fuzz_roundtrip_v7` / `fuzz_roundtrip_v8`：同一输入构造合法头与 ct/sig，encode 成功后 parse 逐字段比对（kind/seq/ts/ratchet/header_len/定向标志/各变长块内容），并验证 `encode_header` 与完整帧 AAD 前缀逐字节相同；偶发小 cap 走边界拒绝路径。
+- 120 秒：**12,062,803 次执行 / exit=0 / 零崩溃 / 无 artifact**；覆盖率：
+  - 合计行 **99.45%**（363/365）、分支 **72.73%**（208/286）、区域 86.35%、函数 **100%**（28/28）；
+  - `wire.c`：行 98.37% / 分支 74.39%；
+  - `envelope.c`：行 **100%** / 分支 69.39%（`fy_env_parse` 行 100% / 分支 78.57%；`fy_env_encode` 行 100% / 分支 63.33%；`fy_env_encode_header` 行 100% / 分支 59.09%）；
+  - `envelope_v8.c`：行 **100%** / 分支 74.53%（`fy8_parse` 行 100% / 分支 93.18%；`fy8_encode` 62.50%、`fy8_encode_header` 56.25%、`fy8_signed_region` 60% 分支）。
+- 解读：encode 与 encode_header 写路径已被实际执行，函数覆盖 100%；但**分支覆盖 72.73%，解析入口仍有约 1/5 分支（`fy_env_parse` 78.57%）与写路径边界分支未走到**。「零崩溃」只覆盖已走到的分支，未走到的截断/空输入/边界判断仍是盲区。
+- 语料回流：初轮 284 + 两次覆盖率运行新增（共 577 条）已复制回 `native/fuzz/corpus/`（734 → 1311 条）。
+- 局限：仍不覆盖 Kotlin 状态机、OTP 窗口/重放、JNI 生命周期/异常穿越、真实设备内存行为；分支未满不能宣称协议层无 bug。
 
 ## 3. 可公开的审计结论模板（待机构填写）
 
@@ -74,6 +83,6 @@
 - 文档：`SECURITY.md`、`README.md`、`docs/adr/0001..0004`、`docs/ADVISORY-REVIEW.md`、
   `docs/DEFENSE-IN-DEPTH-REVIEW.md`、`docs/security-ops/*`
 - 形式化与验证：`formal/`（TLA+ 模型、cfg、反例变体、VERIFICATION.md、REPRODUCE.md）
-- Fuzz：`native/fuzz/fuzz_parse.c` + `native/fuzz/corpus/`（1099 个语料，2026-12-21 回流）
+- Fuzz：`native/fuzz/fuzz_parse.c` + `native/fuzz/corpus/`（1311 个语料，2026-12-21 回流）
 - SBOM：`docs/security-ops/sbom/bom.json` + `dependency-tree.txt`
 - CI：`.github/workflows/build.yml`、`security-deep.yml`
