@@ -36,3 +36,25 @@ ls fuzz/crash-*   # 必须为空
 | 覆盖率 | 三文件合计行 71.78%；`fy_env_parse` 行 100%（63/63）、`fy8_parse` 行 100%（65/65）；`fy8_signed_region` 行 100%；encode/write 路径 0%（harness 未覆盖） |
 
 说明：覆盖率使用 `-fsanitize=fuzzer,address -fprofile-instr-generate -fcoverage-mapping` + `llvm-cov report`，120 秒 / 29,172,478 次执行。覆盖率只证明解析路径被执行，不覆盖 Kotlin 状态机、OTP 逻辑与 JNI 生命周期。
+
+## 2026-12-21 第二轮：加入 encode→parse 往返 harness
+
+初轮只喂解析入口：行覆盖 71.78%、**分支 49.30%**（`fy_env_parse` 78.57% / `fy8_parse` 93.18%），
+126,843,064 次执行仍停在同一分支覆盖，说明已饱和且 encode 路径 0%。
+
+第二轮在 `fuzz_parse.c` 增加 `fuzz_roundtrip_v7` / `fuzz_roundtrip_v8`（encode 后 parse 逐字段比对 +
+`encode_header` 与帧头 AAD 前缀比对 + 小 cap 边界），120 秒 / 12,062,803 次 / 零崩溃：
+
+| 指标 | 数值 |
+|---|---|
+| 行覆盖 | 99.45%（363/365） |
+| 分支覆盖 | **72.73%（208/286）** |
+| 函数覆盖 | 100%（28/28） |
+| 区域覆盖 | 86.35% |
+| `fy_env_parse` | 行 100% / 分支 78.57% |
+| `fy8_parse` | 行 100% / 分支 93.18% |
+| `fy_env_encode` / `_header` | 行 100% / 分支 63.33% / 59.09% |
+| `fy8_encode` / `_header` | 行 100% / 分支 62.50% / 56.25% |
+
+语料：734 → 1311（新增 577 条，本地受控）。分支覆盖仍有缺口，未走到的是边界判断；
+不覆盖 Kotlin/OTP/JNI 生命周期，零崩溃不等于协议无 bug。
